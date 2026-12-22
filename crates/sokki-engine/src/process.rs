@@ -37,7 +37,8 @@ pub struct Settings {
     /// Where notes are written.
     pub notes_dir: PathBuf,
     pub llm: LlmSettings,
-    /// The person's own language, for a note with no words to go by.
+    /// The person's own language, for a summary and note whose words don't
+    /// show one.
     /// None: German.
     pub language: Option<meeting_core::lang::Language>,
     /// The person's own prompt for the notes, replacing Sokki's
@@ -835,6 +836,7 @@ fn summary_config(settings: &Settings, model: &llm::Llm) -> LlmConfig {
     LlmConfig {
         glossary: settings.glossary.clone(),
         prompt: settings.summary_prompt.trim().to_string(),
+        fallback_language: settings.language,
         ..model.config()
     }
 }

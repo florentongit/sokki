@@ -154,7 +154,7 @@ pub fn engine_settings(all: &crate::settings::AppSettings) -> sokki_engine::Sett
         supporter_code: m.supporter_code.clone(),
         notes_dir: m.notes_dir_path(),
         llm: llm_settings(m, &all.post_process_api_keys),
-        language: None,
+        language: Some(meeting_core::lang::Language::from_locale(&all.app_language)),
         summary_prompt: m.summary_prompt.clone(),
         name_check: m.name_check,
         name_watch,

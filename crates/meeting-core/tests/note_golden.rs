@@ -9,7 +9,11 @@ mod common;
 use std::path::PathBuf;
 
 use common::*;
-use meeting_core::note::{render_markdown, write_note};
+use meeting_core::lang::Language;
+use meeting_core::note::{
+    add_summary, headings_language, is_no_speech_note, render_markdown, render_note, split_note,
+    update_footer, write_note, NoteOptions,
+};
 use meeting_core::{
     ActionItem, MeetingMeta, MeetingNote, MeetingSummary, Segment, TrackKind, Transcript,
 };
@@ -125,6 +129,104 @@ fn golden_german_fixture_meeting() {
         summary: Some(de_summary()),
     };
     golden("de_team_meeting.md", &render_markdown(&note));
+}
+
+fn fr_note(summary: Option<MeetingSummary>) -> MeetingNote {
+    let seg = |t: f64, track, sp: &str, text: &str| Segment {
+        start_s: t,
+        end_s: t + 3.0,
+        track,
+        speaker: sp.into(),
+        text: text.into(),
+    };
+    MeetingNote {
+        meta: meta(),
+        transcript: Transcript {
+            segments: vec![
+                seg(
+                    0.0,
+                    TrackKind::Mic,
+                    "Moi",
+                    "Bonjour, on commence par le budget du site.",
+                ),
+                seg(
+                    4.0,
+                    TrackKind::System,
+                    "Speaker 2",
+                    "Le devis est validé, c'est parti.",
+                ),
+            ],
+        },
+        summary,
+    }
+}
+
+fn fr_summary() -> MeetingSummary {
+    MeetingSummary {
+        tldr: "Le devis est validé et le site sort le 16 décembre.".into(),
+        title: "Refonte du site".into(),
+        summary: "- Le devis de 12 500 € est validé.\n- La maquette est prête pour la relecture."
+            .into(),
+        decisions: vec!["Le site est mis en ligne le 16 décembre.".into()],
+        action_items: vec![ActionItem {
+            owner: Some("Speaker 2".into()),
+            text: "Envoyer la maquette à l'équipe avant vendredi".into(),
+        }],
+    }
+}
+
+#[test]
+fn golden_french_full() {
+    golden("fr_full.md", &render_markdown(&fr_note(Some(fr_summary()))));
+}
+
+#[test]
+fn a_french_note_reads_back() {
+    let md = render_markdown(&fr_note(Some(fr_summary())));
+    assert_eq!(headings_language(&md), Some(Language::French));
+    let parts = split_note(&md);
+    assert!(
+        parts.summary.starts_with("## Résumé\n"),
+        "{}",
+        parts.summary
+    );
+    assert!(parts.summary.ends_with("sokki.org"), "{}", parts.summary);
+    assert!(!parts.summary.contains("Bonjour"));
+    assert_eq!(
+        parts.transcript,
+        "[00:00] Moi: Bonjour, on commence par le budget du site.\n\
+         [00:04] Speaker 2: Le devis est validé, c'est parti."
+    );
+    let cloud = NoteOptions {
+        cloud_summary: true,
+        ..Default::default()
+    };
+    let moved = update_footer(&md, &cloud);
+    assert!(!moved.contains("gratuit"), "{moved}");
+    assert_eq!(update_footer(&moved, &NoteOptions::default()), md);
+}
+
+#[test]
+fn a_french_note_takes_its_summary_later() {
+    let md = render_markdown(&fr_note(None));
+    assert!(md.contains("_Aucun résumé créé._"), "{md}");
+    let done = add_summary(&md, &fr_summary(), &NoteOptions::default()).unwrap();
+    assert!(!done.contains("_Aucun résumé créé._"));
+    assert!(done.contains("## Décisions\n"), "{done}");
+    assert!(done.contains("## Tâches\n"), "{done}");
+}
+
+#[test]
+fn a_note_with_no_words_is_in_the_persons_language() {
+    let mut note = fr_note(None);
+    note.transcript.segments.clear();
+    let opts = NoteOptions {
+        language: Some(Language::French),
+        ..Default::default()
+    };
+    let md = render_note(&note, &opts);
+    assert!(md.contains("## Transcription\n"), "{md}");
+    assert!(is_no_speech_note(&md));
 }
 
 #[test]

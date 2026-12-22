@@ -169,7 +169,7 @@ fn post_note(c: &Client, channel: &str, ts: &str, note: &str) -> Result<()> {
         &summary,
         Some("Von KI zusammengefasst. Lokal, kostenlos, Open Source. Diktier-App und Meeting-Notetaker: sokki.org"),
         transcript.trim(),
-        true,
+        "Transkript",
     );
     println!("{}\n---", post.comment);
     let id = c.upload_to_thread(

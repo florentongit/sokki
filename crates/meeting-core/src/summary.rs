@@ -36,7 +36,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
 use crate::cli_llm::{self, CliKind, CliRequest};
-use crate::lang::{detect_language, estimate_tokens, Language};
+use crate::lang::{detect_language_for, estimate_tokens, Language};
 use crate::{format_mmss, ActionItem, MeetingSummary, Summarizer, Transcript};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +112,9 @@ pub struct LlmConfig {
     /// template ([`DEFAULT_PROMPT`] with its `{{…}}` fields). Empty:
     /// Sokki's, sent exactly as measured.
     pub prompt: String,
+    /// The person's own language, for a transcript that doesn't show its
+    /// own (`language` instead forces one). `None`: German.
+    pub fallback_language: Option<Language>,
     /// Check names while writing the summary ([`crate::name_check`]): only
     /// for a meeting read in one pass. `None`: off (the built-in model,
     /// Ollama, the setting off).
@@ -199,6 +202,7 @@ impl LlmConfig {
             background: false,
             speaker_turns: false,
             prompt: String::new(),
+            fallback_language: None,
             name_check: None,
         }
     }
@@ -503,13 +507,19 @@ impl LlmSummarizer {
         &self.cfg
     }
 
+    /// The language of `text`, the person's own when it doesn't show.
+    fn spoken_language(&self, text: &str) -> Language {
+        let own = self.cfg.fallback_language.unwrap_or(Language::German);
+        detect_language_for(text, own).unwrap_or(own)
+    }
+
     /// A title for a meeting that is still running, from its transcript so
     /// far (plain text), named the way the summary names it.
     pub fn provisional_title(&self, transcript: &str) -> Result<String> {
         let lang = self
             .cfg
             .language
-            .unwrap_or_else(|| detect_language(transcript).unwrap_or(Language::German));
+            .unwrap_or_else(|| self.spoken_language(transcript));
         let system = format!(
             "You name a meeting from the beginning of its transcript. Answer with only the title: a short title for the meeting, at most 8 words, no date, in {}.",
             lang.name()
@@ -539,7 +549,7 @@ impl LlmSummarizer {
                 .map(|s| s.text.as_str())
                 .collect::<Vec<_>>()
                 .join(" ");
-            detect_language(&words).unwrap_or(Language::German)
+            self.spoken_language(&words)
         });
         stats.language = Some(lang);
         let speakers = transcript.speakers();
@@ -640,7 +650,7 @@ impl LlmSummarizer {
         let lang = self
             .cfg
             .language
-            .unwrap_or_else(|| detect_language(&text).unwrap_or(Language::German));
+            .unwrap_or_else(|| self.spoken_language(&text));
         let numbered: String = lines
             .iter()
             .enumerate()
@@ -804,6 +814,7 @@ impl LlmSummarizer {
             match lang {
                 Language::German => ". Schreibe alles auf Deutsch",
                 Language::English => "",
+                Language::French => ". Écris tout en français",
             }
         );
         let speakers_line = if speakers.is_empty() {
@@ -899,6 +910,7 @@ impl LlmSummarizer {
             match lang {
                 Language::German => " Schreibe alles auf Deutsch.",
                 Language::English => "",
+                Language::French => " Écris tout en français.",
             }
         ));
         if !speakers.is_empty() {
@@ -1965,7 +1977,7 @@ mod tests {
             vec!["Ich".into(), "Anna".into()],
             vec!["Speaker 1".into(), "Speaker 2".into()],
         ];
-        for lang in [Language::German, Language::English] {
+        for lang in [Language::German, Language::English, Language::French] {
             for speakers in &speaker_sets {
                 for glossary in [vec![], vec!["Sokki".to_string(), "Nordwind".into()]] {
                     for turns in [false, true] {

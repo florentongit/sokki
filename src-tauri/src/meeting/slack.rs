@@ -699,17 +699,19 @@ fn post(app: &AppHandle, meeting_id: &str, file: HuddleFile) -> Result<()> {
     if parts.transcript.trim().is_empty() {
         bail!("the note has no transcript");
     }
-    let german = md.contains("\n## Transkript");
-    let language = if german {
-        meeting_core::lang::Language::German
-    } else {
-        meeting_core::lang::Language::English
-    };
+    let language =
+        meeting_core::note::headings_language(&md).unwrap_or(meeting_core::lang::Language::English);
     let engine = super::process::engine_settings(&crate::settings::get_settings(app));
     let line = engine.sokki_line_text(language);
     let summary = without_sokki_line(&parts.summary);
     let title = record.title.clone().unwrap_or_default();
-    let post = mrkdwn::compose(&title, summary, line, &parts.transcript, german);
+    let post = mrkdwn::compose(
+        &title,
+        summary,
+        line,
+        &parts.transcript,
+        meeting_core::note::transcript_word(language),
+    );
 
     let auth = fresh_auth(app)?;
     let client = slack_client(&auth.access_token);

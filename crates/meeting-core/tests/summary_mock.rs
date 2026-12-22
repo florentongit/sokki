@@ -329,6 +329,40 @@ fn english_transcript_asks_for_english() {
 }
 
 #[test]
+fn french_transcript_asks_for_french() {
+    let t = parse_transcript(
+        "[00:00] Moi: Bonjour à tous, on commence par le budget du site.\n\
+         [00:05] Speaker 2: Le devis est validé, la maquette est prête pour vendredi.\n",
+    );
+    let server = MockServer::scripted(vec![(200, ollama_reply(GOOD))]);
+    let (_, stats) = LlmSummarizer::new(ollama_cfg(&server))
+        .summarize_with_stats(&t)
+        .unwrap();
+    assert_eq!(stats.language, Some(Language::French));
+    assert!(server.requests()[0]
+        .system()
+        .contains("Write all text values in French. Écris tout en français."));
+}
+
+#[test]
+fn a_transcript_that_shows_no_language_uses_the_persons() {
+    let t = parse_transcript("[00:00] Me: Daniel 42.\n");
+    for (own, expected) in [
+        (None, Language::German),
+        (Some(Language::French), Language::French),
+        (Some(Language::English), Language::English),
+    ] {
+        let server = MockServer::scripted(vec![(200, ollama_reply(GOOD))]);
+        let cfg = LlmConfig {
+            fallback_language: own,
+            ..ollama_cfg(&server)
+        };
+        let (_, stats) = LlmSummarizer::new(cfg).summarize_with_stats(&t).unwrap();
+        assert_eq!(stats.language, Some(expected));
+    }
+}
+
+#[test]
 fn empty_transcript_is_an_error_without_request() {
     let server = MockServer::scripted(vec![]);
     let res = LlmSummarizer::new(ollama_cfg(&server)).summarize(&Default::default());

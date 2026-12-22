@@ -48,6 +48,7 @@ pub const FILE_NAME: &str = "notes.md";
 
 const HEADING_DE: &str = "Meine Notizen";
 const HEADING_EN: &str = "My notes";
+const HEADING_FR: &str = "Mes notes";
 
 fn hms(t: u32) -> String {
     format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
@@ -193,31 +194,21 @@ fn heading(lang: Language) -> &'static str {
     match lang {
         Language::German => HEADING_DE,
         Language::English => HEADING_EN,
+        Language::French => HEADING_FR,
     }
 }
 
 fn is_heading(line: &str) -> bool {
-    let h = line.trim_end();
-    h == format!("## {HEADING_DE}") || h == format!("## {HEADING_EN}")
+    line.trim_end()
+        .strip_prefix("## ")
+        .is_some_and(|h| [HEADING_DE, HEADING_EN, HEADING_FR].contains(&h))
 }
 
 /// The note's language, read from its headings.
 fn note_lang(md: &str) -> Language {
-    let english = md.lines().any(|l| {
-        matches!(
-            l.trim_end(),
-            "## Summary"
-                | "## Transcript"
-                | "## Decisions"
-                | "## Action items"
-                | "_No summary was created._"
-        )
-    });
-    if english {
-        Language::English
-    } else {
-        Language::German
-    }
+    crate::note::headings_language(md)
+        .or_else(|| crate::note::no_summary_language(md))
+        .unwrap_or(Language::German)
 }
 
 /// The section's Markdown, heading included.
@@ -493,6 +484,17 @@ mod tests {
             .replace("## Zusammenfassung", "## Summary")
             .replace("## Transkript", "## Transcript");
         assert!(set_section(&note, "m", &blocks()).contains("## My notes\n"));
+    }
+
+    #[test]
+    fn french_note_gets_french_heading() {
+        let note = NOTE
+            .replace("## Zusammenfassung", "## Résumé")
+            .replace("## Transkript", "## Transcription");
+        let md = set_section(&note, "m", &blocks());
+        assert!(md.contains("## Mes notes\n"), "{md}");
+        // Found again: a second write replaces the section.
+        assert_eq!(set_section(&md, "m", &blocks()), md);
     }
 
     #[test]

@@ -208,11 +208,9 @@ impl Config {
             notes_dir: crate::paths::expand(&m.notes_dir),
             llm: self.llm.clone(),
             summary_prompt: m.summary_prompt.clone(),
-            language: Some(if german() {
-                meeting_core::lang::Language::German
-            } else {
-                meeting_core::lang::Language::English
-            }),
+            language: Some(meeting_core::lang::Language::from_locale(
+                &std::env::var("LANG").unwrap_or_default(),
+            )),
             // Linux: no settings for it yet.
             ..Default::default()
         }

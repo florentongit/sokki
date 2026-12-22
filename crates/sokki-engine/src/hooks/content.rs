@@ -18,11 +18,11 @@ pub struct NoteSections {
     pub transcript: String,
 }
 
-/// Headings in both note languages (meeting_core::note).
-const SUMMARY: [&str; 2] = ["Zusammenfassung", "Summary"];
-const DECISIONS: [&str; 2] = ["Entscheidungen", "Decisions"];
-const TASKS: [&str; 2] = ["Aufgaben", "Action items"];
-const TRANSCRIPT: [&str; 2] = ["Transkript", "Transcript"];
+/// Headings in every note language (meeting_core::note).
+const SUMMARY: [&str; 3] = ["Zusammenfassung", "Summary", "Résumé"];
+const DECISIONS: [&str; 3] = ["Entscheidungen", "Decisions", "Décisions"];
+const TASKS: [&str; 3] = ["Aufgaben", "Action items", "Tâches"];
+const TRANSCRIPT: [&str; 3] = ["Transkript", "Transcript", "Transcription"];
 
 fn strip_item(line: &str) -> Option<&str> {
     let t = line.trim_start();
@@ -92,6 +92,7 @@ pub fn parse_note(md: &str) -> NoteSections {
             }
         }
     }
+    out.language = meeting_core::note::headings_language(body).map(|l| l.code().to_string());
     let mut section: Option<&str> = None;
     let mut summary: Vec<&str> = Vec::new();
     for line in body.lines() {
@@ -107,10 +108,6 @@ pub fn parse_note(md: &str) -> NoteSections {
                 .iter()
                 .find(|names| names.contains(&h))
                 .map(|names| names[0]);
-            if out.language.is_none() && section.is_some() {
-                let german = [SUMMARY[0], DECISIONS[0], TASKS[0], TRANSCRIPT[0]].contains(&h);
-                out.language = Some(if german { "de" } else { "en" }.to_string());
-            }
             continue;
         }
         if meeting_core::note::is_footer(line) {
@@ -132,10 +129,7 @@ pub fn parse_note(md: &str) -> NoteSections {
         }
     }
     let summary = summary.join("\n").trim().to_string();
-    let no_summary = summary.is_empty()
-        || summary == "_Keine Zusammenfassung erstellt._"
-        || summary == "_No summary was created._";
-    if !no_summary {
+    if !summary.is_empty() && !meeting_core::note::is_no_summary(&summary) {
         out.summary = Some(summary);
     }
     out.transcript = meeting_core::note::split_note(md).transcript;
@@ -268,6 +262,21 @@ mod tests {
         assert_eq!(n.language.as_deref(), Some("en"));
         assert_eq!(n.summary, None);
         assert!(n.tasks.is_empty());
+    }
+
+    #[test]
+    fn a_french_note() {
+        let md = "# T\n\n## Résumé\n\n- Le devis est validé.\n\n## Décisions\n\n- Mise en ligne lundi.\n\n\
+## Tâches\n\n- [ ] **Ana**: Envoyer la maquette\n\n## Transcription\n\n**[00:01] Ana:** Bonjour.\n";
+        let n = parse_note(md);
+        assert_eq!(n.language.as_deref(), Some("fr"));
+        assert_eq!(n.summary.as_deref(), Some("- Le devis est validé."));
+        assert_eq!(n.decisions, vec!["Mise en ligne lundi."]);
+        assert_eq!(n.tasks[0].owner.as_deref(), Some("Ana"));
+        assert_eq!(n.transcript, "[00:01] Ana: Bonjour.");
+
+        let none = parse_note("# T\n\n## Résumé\n\n_Aucun résumé créé._\n");
+        assert_eq!(none.summary, None);
     }
 
     fn event_for(path: &Path) -> HookEvent {

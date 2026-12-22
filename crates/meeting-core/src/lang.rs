@@ -1,16 +1,17 @@
-//! Small text helpers shared by the other modules: a German/English language
-//! guess (stop-word counting) and the token normalisation used for echo
+//! Small text helpers shared by the other modules: a German/English/French
+//! language guess (stop-word counting) and the token normalisation used for echo
 //! detection.
 
 use serde::{Deserialize, Serialize};
 
-/// The languages the notes are written in. Anything else falls back to
-/// German, the user's default.
+/// The languages the notes are written in. A text in none of them falls back
+/// to the person's own language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     German,
     English,
+    French,
 }
 
 impl Language {
@@ -19,6 +20,28 @@ impl Language {
         match self {
             Language::German => "German",
             Language::English => "English",
+            Language::French => "French",
+        }
+    }
+
+    /// Two-letter code ("de").
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::German => "de",
+            Language::English => "en",
+            Language::French => "fr",
+        }
+    }
+
+    /// The note language for a locale like "fr-FR" or "de_DE.UTF-8":
+    /// English for every language notes aren't written in, as in the app's
+    /// own texts.
+    pub fn from_locale(locale: &str) -> Language {
+        let locale = locale.to_lowercase();
+        match locale.split(['-', '_', '.']).next() {
+            Some("de") => Language::German,
+            Some("fr") => Language::French,
+            _ => Language::English,
         }
     }
 }
@@ -118,26 +141,125 @@ const ENGLISH: &[&str] = &[
     "sure", "sounds", "good", "great", "all", "some", "any",
 ];
 
-/// Counts German vs English evidence in `text`. Returns `None` when there is
-/// no evidence either way (empty text, only names or numbers).
+// Left out on purpose: words Spanish or Italian share ("la", "le", "que",
+// "un", "en", "il", "qui"), so those languages don't pass for French, and
+// "des", "plus", "comment". The last six are German or English words too:
+// they count for both, so "du" or "on" alone never decides.
+const FRENCH: &[&str] = &[
+    "je",
+    "j'ai",
+    "nous",
+    "vous",
+    "ils",
+    "elle",
+    "elles",
+    "est",
+    "sont",
+    "c'est",
+    "était",
+    "être",
+    "avoir",
+    "faire",
+    "fait",
+    "et",
+    "ou",
+    "où",
+    "pas",
+    "une",
+    "les",
+    "ce",
+    "cette",
+    "ces",
+    "au",
+    "aux",
+    "dans",
+    "pour",
+    "avec",
+    "sans",
+    "sur",
+    "chez",
+    "donc",
+    "alors",
+    "aussi",
+    "très",
+    "ça",
+    "oui",
+    "merci",
+    "bonjour",
+    "d'accord",
+    "aujourd'hui",
+    "demain",
+    "semaine",
+    "quand",
+    "parce",
+    "puis",
+    "après",
+    "notre",
+    "votre",
+    "leur",
+    "leurs",
+    "peut",
+    "peux",
+    "faut",
+    "doit",
+    "tout",
+    "tous",
+    "qu'on",
+    "qu'il",
+    "qu'elle",
+    "n'est",
+    "n'a",
+    "s'est",
+    "l'équipe",
+    "du",
+    "es",
+    "hier",
+    "mal",
+    "on",
+    "me",
+];
+
+/// Counts the evidence for each language in `text`. Returns `None` when there
+/// is none (empty text, only names or numbers). German wins a tie, then
+/// English.
 pub fn detect_language(text: &str) -> Option<Language> {
-    let (de, en) = language_scores(text);
-    if de == 0 && en == 0 {
-        None
-    } else if en > de {
-        Some(Language::English)
-    } else {
-        Some(Language::German)
-    }
+    best_language(language_scores(text), Language::German)
 }
 
-/// (german, english) evidence counts. Umlauts and ß count towards German.
-pub fn language_scores(text: &str) -> (usize, usize) {
+/// Like [`detect_language`], but a tie goes to `own`, the person's language,
+/// when it is among the tied ones.
+pub fn detect_language_for(text: &str, own: Language) -> Option<Language> {
+    best_language(language_scores(text), own)
+}
+
+fn best_language((de, en, fr): (usize, usize, usize), own: Language) -> Option<Language> {
+    let scores = [
+        (Language::German, de),
+        (Language::English, en),
+        (Language::French, fr),
+    ];
+    let most = de.max(en).max(fr);
+    if most == 0 {
+        return None;
+    }
+    let tied = |l: Language| scores.contains(&(l, most));
+    if tied(own) {
+        return Some(own);
+    }
+    scores.into_iter().find(|s| s.1 == most).map(|s| s.0)
+}
+
+/// (german, english, french) evidence counts. Umlauts and ß count towards
+/// German.
+pub fn language_scores(text: &str) -> (usize, usize, usize) {
     let mut de = 0;
     let mut en = 0;
+    let mut fr = 0;
     for raw in text.split_whitespace() {
+        // Language models write "c’est" and "I’m" with a curly apostrophe.
         let w: String = raw
             .chars()
+            .map(|c| if c == '’' { '\'' } else { c })
             .filter(|c| c.is_alphanumeric() || *c == '\'')
             .flat_map(char::to_lowercase)
             .collect();
@@ -149,11 +271,14 @@ pub fn language_scores(text: &str) -> (usize, usize) {
         } else if ENGLISH.contains(&w.as_str()) {
             en += 1;
         }
+        if FRENCH.contains(&w.as_str()) {
+            fr += 1;
+        }
         if w.contains(['ä', 'ö', 'ü', 'ß']) {
             de += 1;
         }
     }
-    (de, en)
+    (de, en, fr)
 }
 
 /// Normalises one word for comparison: lower case, umlauts folded
@@ -338,6 +463,63 @@ mod tests {
         let t = "Hi Daniel, schön dass du dabei bist. Können wir kurz über das Onboarding \
                  sprechen? Sure, happy to. Sehr gut, dann lass uns nächste Woche ein Review machen.";
         assert_eq!(detect_language(t), Some(Language::German));
+    }
+
+    #[test]
+    fn detects_french() {
+        for t in [
+            "Bonjour, on commence par le budget du site. Le devis est validé, il reste la maquette.",
+            "C’est bon pour moi, on se voit demain.",
+            "Oui, d'accord.",
+            "Le point du projet est bon.",
+            "On me dit que le lancement du produit est décalé, mais les visuels sont prêts.",
+        ] {
+            assert_eq!(detect_language(t), Some(Language::French), "{t}");
+        }
+        // A few English words don't make a French meeting English.
+        assert_eq!(
+            detect_language(
+                "On fait le review du sprint, ensuite le go live est pour nous. Sounds good."
+            ),
+            Some(Language::French)
+        );
+    }
+
+    #[test]
+    fn words_french_shares_do_not_make_a_text_french() {
+        assert_eq!(detect_language("Bist du hier?"), Some(Language::German));
+        assert_eq!(
+            detect_language("Kannst du mal schauen, ob es hier klappt?"),
+            Some(Language::German)
+        );
+        assert_eq!(detect_language("Based on me"), Some(Language::English));
+        assert_eq!(detect_language("I’m on it"), Some(Language::English));
+        for t in [
+            "La reunión de mañana es importante, que no se te olvide el informe.",
+            "La riunione di domani è importante, il cliente vuole le bozze.",
+        ] {
+            assert_ne!(detect_language(t), Some(Language::French), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_persons_language() {
+        use Language::*;
+        assert_eq!(detect_language_for("du", French), Some(French));
+        assert_eq!(detect_language_for("du", German), Some(German));
+        // English is not among the tied ones.
+        assert_eq!(detect_language_for("du", English), Some(German));
+        assert_eq!(detect_language_for("Das ist gut.", French), Some(German));
+        assert_eq!(detect_language_for("Daniel 42", French), None);
+    }
+
+    #[test]
+    fn reads_locales() {
+        assert_eq!(Language::from_locale("fr-FR"), Language::French);
+        assert_eq!(Language::from_locale("fr_CA.UTF-8"), Language::French);
+        assert_eq!(Language::from_locale("de"), Language::German);
+        assert_eq!(Language::from_locale("es-ES"), Language::English);
+        assert_eq!(Language::from_locale(""), Language::English);
     }
 
     #[test]
