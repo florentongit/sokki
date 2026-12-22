@@ -13,7 +13,7 @@ pub struct Front {
     pub participants: Vec<String>,
 }
 
-/// What a section is, by its heading in either language.
+/// What a section is, by its heading in any note language.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SectionKind {
     Summary,
@@ -29,11 +29,11 @@ pub enum SectionKind {
 impl SectionKind {
     pub fn from_heading(h: &str) -> SectionKind {
         match h.trim().to_lowercase().as_str() {
-            "zusammenfassung" | "summary" => SectionKind::Summary,
-            "entscheidungen" | "decisions" => SectionKind::Decisions,
-            "aufgaben" | "action items" | "tasks" => SectionKind::Tasks,
-            "transkript" | "transcript" => SectionKind::Transcript,
-            "meine notizen" | "my notes" | "notizen" | "notes" => SectionKind::Notes,
+            "zusammenfassung" | "summary" | "résumé" => SectionKind::Summary,
+            "entscheidungen" | "decisions" | "décisions" => SectionKind::Decisions,
+            "aufgaben" | "action items" | "tasks" | "tâches" => SectionKind::Tasks,
+            "transkript" | "transcript" | "transcription" => SectionKind::Transcript,
+            "meine notizen" | "my notes" | "mes notes" | "notizen" | "notes" => SectionKind::Notes,
             _ => SectionKind::Other(h.trim().to_string()),
         }
     }
@@ -388,6 +388,20 @@ mod tests {
     use super::*;
 
     const NOTE: &str = "---\ntype: meeting\nid: meeting-20261103-100000-001\ndate: 2026-11-03\nstart: \"10:00\"\nduration: 12 min\nparticipants:\n  - Ich\n  - Speaker 2\n  - \"Jana Beispiel\"\nsource_app: Zoom\ntags: [meeting]\n---\n\n# Rahmenvertrag mit der Druckerei\n\n## Zusammenfassung\n\n- Der Rahmenvertrag läuft bis März.\n- Die Kündigungsfrist beträgt drei Monate.\n\n## Entscheidungen\n\n- Wir verlängern den Rahmenvertrag.\n\n## Aufgaben\n\n- [ ] **Jana Beispiel**: Angebot der Druckerei prüfen <!-- t=01:10 -->\n- [x] **Ich**: Termin eintragen\n- [ ] Ohne Besitzer\n\n## CRM\n\nKunde: Druckerei Muster\n\n## Transkript\n\n**[00:00] Ich:** Hallo zusammen.\n\n**[01:05] Jana Beispiel:** Der Rahmenvertrag läuft bis März,\nund danach sehen wir weiter.\n\n**[1:02:05] Speaker 2:** Gut.\n\nVon KI zusammengefasst. Lokal, kostenlos, Open Source. Diktier-App und Meeting-Notetaker: sokki.org\n";
+
+    #[test]
+    fn reads_a_french_note() {
+        let n = note(
+            "# Point\n\n## Mes notes\n\n- Budget ?\n\n## Résumé\n\n- Le devis est validé.\n\n## Décisions\n\n- Mise en ligne lundi.\n\n## Tâches\n\n- [ ] **Ana**: Envoyer la maquette\n\n## Transcription\n\n**[00:01] Ana:** Bonjour.\n\nRésumé par IA. Local, gratuit, open source. Appli de dictée et de notes de réunion : sokki.org\n",
+        );
+        for kind in [SectionKind::Notes, SectionKind::Summary] {
+            assert!(n.section(&kind).is_some(), "{kind:?}");
+        }
+        assert_eq!(n.decisions()[0].text, "Mise en ligne lundi.");
+        assert_eq!(n.tasks()[0].owner.as_deref(), Some("Ana"));
+        assert_eq!(n.transcript().len(), 1);
+        assert_eq!(n.transcript()[0].text, "Bonjour.");
+    }
 
     #[test]
     fn reads_every_part_of_a_note() {

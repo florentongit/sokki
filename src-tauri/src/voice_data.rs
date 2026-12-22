@@ -461,17 +461,14 @@ fn normalize_language(code: Option<&str>) -> String {
 }
 
 /// The recording's language: the one dictation was set to, else the one its
-/// text is in (German or English), else "other". Dictation set to Auto
+/// text is in (German, English or French), else "other". Dictation set to Auto
 /// reports no language, which put English dictations under "other".
 fn language_of(set: Option<&str>, text: &str) -> String {
     let set = normalize_language(set);
     if set != "other" {
         return set;
     }
-    let detected = meeting_core::lang::detect_language(text).map(|l| match l {
-        meeting_core::lang::Language::German => "de",
-        meeting_core::lang::Language::English => "en",
-    });
+    let detected = meeting_core::lang::detect_language(text).map(|l| l.code());
     normalize_language(detected)
 }
 

@@ -502,7 +502,7 @@ Since 2026-12-17 (docs/research/call-chat-post-2026-12.md, routes table):
   admin.
 - The summary's Markdown becomes Slack mrkdwn (headings bold, `- [ ]` as
   ☐); tables and images aren't converted.
-- Other languages than German and English: the post's file name uses the
+- Other languages than German, English and French: the post's file name uses the
   English "Transcript".
 - Notes mail after a huddle: Sokki reads who is in the huddle once a
   minute while it records, so someone who joined in the last minute can be

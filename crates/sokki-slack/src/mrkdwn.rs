@@ -187,13 +187,14 @@ pub struct Post {
 }
 
 /// The post for a meeting: `summary` in Markdown (without the Sokki line),
-/// `sokki_line` under it unless a supporter switched it off.
+/// `sokki_line` under it unless a supporter switched it off. `word`: what a
+/// transcript is called in the note's language.
 pub fn compose(
     title: &str,
     summary: &str,
     sokki_line: Option<&str>,
     transcript: &str,
-    german: bool,
+    word: &str,
 ) -> Post {
     let mut comment = match title.trim() {
         "" => from_markdown(summary),
@@ -203,7 +204,6 @@ pub fn compose(
         comment.push_str("\n\n");
         comment.push_str(&escape(line));
     }
-    let word = if german { "Transkript" } else { "Transcript" };
     let stem: String = title
         .chars()
         .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
@@ -252,7 +252,7 @@ mod tests {
             "## Summary\n\n- Done.",
             Some("Summarized by AI. Local, free, open source. Dictation app and meeting notetaker: sokki.org"),
             "[00:01] Ada: Hi.\n[00:03] Bob: Hello.",
-            false,
+            "Transcript",
         );
         assert_eq!(
             p.comment,
@@ -264,7 +264,7 @@ mod tests {
             .file_content
             .starts_with("Planung: Q3\n\n[00:01] Ada: Hi."));
 
-        let p = compose("", "Kurz.", None, "", true);
+        let p = compose("", "Kurz.", None, "", "Transkript");
         assert_eq!(p.comment, "Kurz.");
         assert_eq!(p.filename, "Huddle – Transkript.txt");
     }

@@ -7,7 +7,7 @@
 //! (`sokki_engine::process::Settings`), so the mail follows that choice and
 //! never adds a line of its own.
 
-use meeting_core::note::split_note;
+use meeting_core::note::{headings_language, split_note};
 
 use crate::Attachment;
 
@@ -16,7 +16,7 @@ use crate::Attachment;
 pub struct Composed {
     pub subject: String,
     pub body: String,
-    /// "de" or "en": the note's language, which the mail is written in.
+    /// "de", "en" or "fr": the note's language, which the mail is written in.
     pub language: &'static str,
 }
 
@@ -47,36 +47,41 @@ const EN: Words = Words {
     meeting: "Meeting",
 };
 
+const FR: Words = Words {
+    subject: "Notes : ",
+    intro: "Voici les notes de « {title} ».",
+    stop: "Vous ne voulez plus de ces mails ? Répondez « stop ».",
+    attached: "La transcription est jointe en fichier texte.",
+    transcript: "Transcription",
+    meeting: "Réunion",
+};
+
 fn words(language: &str) -> &'static Words {
-    if language == "de" {
-        &DE
-    } else {
-        &EN
+    match language {
+        "de" => &DE,
+        "fr" => &FR,
+        _ => &EN,
     }
 }
 
 /// The subject prefixes of Sokki's mails in every language, to find replies
 /// to them: these notes, and the mail before a meeting (card
 /// pre-meeting-mail), so a "stop" to either keeps the person off both.
-pub const SUBJECT_PREFIXES: [&str; 4] = [DE.subject, EN.subject, "Notizen zu ", "Notes for "];
+pub const SUBJECT_PREFIXES: [&str; 5] = [
+    DE.subject,
+    EN.subject,
+    FR.subject,
+    "Notizen zu ",
+    "Notes for ",
+];
 
 /// The mail for the note `md` titled `title`. `None` when the note has no
 /// summary yet (nothing worth sending).
 pub fn summary_mail(md: &str, title: &str) -> Option<Composed> {
     let summary = split_note(md).summary;
-    let english = summary.lines().any(|l| {
-        let l = l.trim_end();
-        l == "## Summary" || l == "## Decisions" || l == "## Action items"
-    });
-    let german = summary.lines().any(|l| {
-        let l = l.trim_end();
-        l == "## Zusammenfassung" || l == "## Entscheidungen" || l == "## Aufgaben"
-    });
-    if !english && !german {
-        // No summary sections: the "no summary" line, or an edited note.
-        return None;
-    }
-    let (w, language) = if german { (&DE, "de") } else { (&EN, "en") };
+    // No summary sections: the "no summary" line, or an edited note.
+    let language = headings_language(&summary)?.code();
+    let w = words(language);
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut body = String::new();
     body.push_str(&w.intro.replace("{title}", &title));
@@ -107,7 +112,8 @@ pub fn summary_copy_text(md: &str, title: &str) -> Option<String> {
 }
 
 /// The note's transcript as a text file to attach, named
-/// "<title> <date> Transkript.txt" ("… Transcript.txt" in English) in the
+/// "<title> <date> Transkript.txt" ("… Transcript.txt" in English,
+/// "… Transcription.txt" in French) in the
 /// mail's `language`. `date` is "YYYY-MM-DD". Only the transcript: not the
 /// person's own notes ("## Meine Notizen"), not the summary. `None` when
 /// the note has no transcript.
@@ -260,6 +266,22 @@ Transkribiert auf meinem Mac mit sokki.org\n\n\
 Keine solchen Mails mehr? Antworte mit „stopp“.\n"
         );
         assert!(!m.body.contains("geheim"));
+    }
+
+    #[test]
+    fn a_french_note_gets_a_french_mail() {
+        let md = "# Point\n\n## Résumé\n\nLe devis est validé.\n\n## Transcription\n\n**[00:01] A:** oui\n";
+        let m = summary_mail(md, "Point").unwrap();
+        assert_eq!(m.language, "fr");
+        assert_eq!(m.subject, "Notes : Point");
+        assert!(m
+            .body
+            .starts_with("Voici les notes de « Point ».\n\nRésumé\n\nLe devis est validé."));
+        assert!(SUBJECT_PREFIXES.iter().any(|p| m.subject.starts_with(p)));
+        let t = transcript_file(md, "Point", "2026-11-26", m.language).unwrap();
+        assert_eq!(t.file_name, "Point 2026-11-26 Transcription.txt");
+        let none = "# Point\n\n_Aucun résumé créé._\n\n## Transcription\n\n**[00:01] A:** oui\n";
+        assert_eq!(summary_mail(none, "Point"), None);
     }
 
     #[test]

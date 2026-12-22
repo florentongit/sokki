@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use crate::lang::{detect_language, Language};
+use crate::lang::{detect_language_for, Language};
 use crate::{format_mmss, MeetingNote, MeetingSummary, Segment, TrackKind, Transcript};
 
 struct Labels {
@@ -85,6 +85,62 @@ const EN: Labels = Labels {
     footer_cloud: "Summarized by AI. Open source. Dictation app and meeting notetaker: sokki.org",
 };
 
+const FR: Labels = Labels {
+    summary: "Résumé",
+    tldr: "TL;DR:",
+    decisions: "Décisions",
+    tasks: "Tâches",
+    transcript: "Transcription",
+    no_summary: "_Aucun résumé créé._",
+    no_speech: "_Aucune parole détectée._",
+    footer: "Résumé par IA. Local, gratuit, open source. Appli de dictée et de notes de réunion : sokki.org",
+    footer_cloud: "Résumé par IA. Open source. Appli de dictée et de notes de réunion : sokki.org",
+};
+
+/// Every language a note can be in: whatever reads notes back goes through
+/// these.
+const ALL: [(Language, &Labels); 3] = [
+    (Language::German, &DE),
+    (Language::English, &EN),
+    (Language::French, &FR),
+];
+
+fn labels(language: Language) -> &'static Labels {
+    match language {
+        Language::German => &DE,
+        Language::English => &EN,
+        Language::French => &FR,
+    }
+}
+
+/// The language of a written note, by the first of its headings (summary,
+/// decisions, tasks, transcript). `None` when it has none of them.
+pub fn headings_language(md: &str) -> Option<Language> {
+    md.lines().find_map(|line| {
+        let h = line.trim_end().strip_prefix("## ")?;
+        ALL.iter()
+            .find(|(_, l)| [l.summary, l.decisions, l.tasks, l.transcript].contains(&h))
+            .map(|(language, _)| *language)
+    })
+}
+
+/// Whether `text` is the line a note has in place of a summary.
+pub fn is_no_summary(text: &str) -> bool {
+    no_summary_language(text).is_some()
+}
+
+/// The language of the "no summary" line in `md`, if it has one.
+pub(crate) fn no_summary_language(md: &str) -> Option<Language> {
+    ALL.iter()
+        .find(|(_, l)| md.lines().any(|line| line.trim() == l.no_summary))
+        .map(|(language, _)| *language)
+}
+
+/// What a transcript is called in `language`, for file names and titles.
+pub fn transcript_word(language: Language) -> &'static str {
+    labels(language).transcript
+}
+
 /// Language of the note's headings: the summary's language, German by
 /// default.
 pub fn note_language(note: &MeetingNote) -> Language {
@@ -106,7 +162,7 @@ pub fn note_language_or(note: &MeetingNote, fallback: Language) -> Language {
                 text.push(' ');
                 text.push_str(&a.text);
             }
-            detect_language(&text)
+            detect_language_for(&text, fallback)
         })
         // No summary (no language model): the language people spoke, so an
         // English call does not get German headings.
@@ -117,7 +173,7 @@ pub fn note_language_or(note: &MeetingNote, fallback: Language) -> Language {
                 .iter()
                 .map(|s| s.text.as_str())
                 .collect();
-            detect_language(&spoken.join(" "))
+            detect_language_for(&spoken.join(" "), fallback)
         })
         .unwrap_or(fallback)
 }
@@ -232,10 +288,7 @@ pub fn render_markdown(note: &MeetingNote) -> String {
 /// Renders the whole note.
 pub fn render_note(note: &MeetingNote, opts: &NoteOptions) -> String {
     let lang = note_language_or(note, opts.language.unwrap_or(Language::German));
-    let l = match lang {
-        Language::German => &DE,
-        Language::English => &EN,
-    };
+    let l = labels(lang);
     let mut out = String::new();
 
     // Frontmatter.
@@ -298,10 +351,7 @@ pub fn render_note(note: &MeetingNote, opts: &NoteOptions) -> String {
 /// the note, and mails and chat posts (board cards `teilnehmer-mail`,
 /// `slack-huddle`). Whether it goes there: `sokki_engine::Settings`.
 pub fn sokki_line(language: Language, cloud_summary: bool) -> &'static str {
-    let l = match language {
-        Language::German => &DE,
-        Language::English => &EN,
-    };
+    let l = labels(language);
     footer_line(
         l,
         &NoteOptions {
@@ -333,16 +383,17 @@ fn has_summary(summary: Option<&MeetingSummary>) -> bool {
 /// The line is a Sokki line (any version, local or cloud).
 /// "## Transkript" / "## Transcript", the heading the transcript starts at.
 pub(crate) fn is_transcript_heading(line: &str) -> bool {
-    let h = line.trim_end();
-    h == format!("## {}", DE.transcript) || h == format!("## {}", EN.transcript)
+    line.trim_end()
+        .strip_prefix("## ")
+        .is_some_and(|h| ALL.iter().any(|(_, l)| h == l.transcript))
 }
 
 pub fn is_footer(line: &str) -> bool {
     let t = line.trim();
     OLD_FOOTERS.contains(&t)
-        || [DE, EN]
+        || ALL
             .iter()
-            .any(|l| l.footer == t || l.footer_cloud == t)
+            .any(|(_, l)| l.footer == t || l.footer_cloud == t)
 }
 
 /// `md` with its Sokki line saying where the summary was made now
@@ -352,8 +403,9 @@ pub fn update_footer(md: &str, opts: &NoteOptions) -> String {
         .map(|line| {
             let t = line.trim();
             let eol = &line[line.trim_end_matches(['\r', '\n']).len()..];
-            match [&DE, &EN]
-                .into_iter()
+            match ALL
+                .iter()
+                .map(|(_, l)| *l)
                 .find(|l| l.footer == t || l.footer_cloud == t)
             {
                 Some(l) => format!("{}{eol}", footer_line(l, opts)),
@@ -446,7 +498,7 @@ pub(crate) fn render_summary_like(
                 .any(|x| h == format!("## {x}"))
         })
     };
-    let l = [&DE, &EN].into_iter().find(|l| has(*l))?;
+    let l = ALL.iter().map(|(_, l)| *l).find(|l| has(l))?;
     let mut out = String::new();
     render_summary(&mut out, summary, l);
     Some((out, [l.summary, l.decisions, l.tasks]))
@@ -633,10 +685,6 @@ pub fn split_note(md: &str) -> NoteParts {
         .strip_prefix("---\n")
         .and_then(|rest| rest.split_once("\n---\n").map(|(_, b)| b))
         .unwrap_or(md);
-    let is_transcript_heading = |l: &str| {
-        let h = l.trim_end();
-        h == format!("## {}", DE.transcript) || h == format!("## {}", EN.transcript)
-    };
     let mut summary = Vec::new();
     let mut transcript = Vec::new();
     let mut in_transcript = false;
@@ -678,7 +726,7 @@ pub fn split_note(md: &str) -> NoteParts {
     let mut summary = summary.join("\n").trim().to_string();
     // The footer closes the summary too, so it travels when the summary is
     // shared. Not under an empty summary or the "no summary" line.
-    let no_summary = summary.is_empty() || summary == DE.no_summary || summary == EN.no_summary;
+    let no_summary = summary.is_empty() || is_no_summary(&summary);
     if let Some(f) = footer.filter(|_| !no_summary) {
         summary.push_str("\n\n");
         summary.push_str(f);
@@ -697,7 +745,7 @@ pub fn is_no_speech_note(md: &str) -> bool {
     let said_so = split_note(md)
         .transcript
         .lines()
-        .any(|l| l.trim() == DE.no_speech || l.trim() == EN.no_speech);
+        .any(|line| ALL.iter().any(|(_, l)| line.trim() == l.no_speech));
     said_so && transcript_from_note(md).segments.is_empty()
 }
 
@@ -746,9 +794,7 @@ pub fn transcript_from_note(md: &str) -> Transcript {
 /// edits, stays. `None` when the note has no "no summary" line (summarized
 /// already, or edited there).
 pub fn add_summary(md: &str, summary: &MeetingSummary, opts: &NoteOptions) -> Option<String> {
-    let l = [&DE, &EN]
-        .into_iter()
-        .find(|l| md.lines().any(|line| line.trim() == l.no_summary))?;
+    let l = labels(no_summary_language(md)?);
     let mut rendered = String::new();
     render_summary(&mut rendered, summary, l);
     let rendered = rendered.trim_end();

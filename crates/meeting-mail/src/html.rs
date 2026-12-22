@@ -90,6 +90,8 @@ struct Words {
     stop: &'static str,
     weekdays: [&'static str; 7],
     months: [&'static str; 12],
+    /// Weekday, day and month: `{w}`, `{d}`, `{m}`.
+    date: &'static str,
     minutes: &'static str,
     task: (&'static str, &'static str),
     decision: (&'static str, &'static str),
@@ -107,6 +109,7 @@ const DE: Words = Words {
         "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.",
         "Dez.",
     ],
+    date: "{w}, {d}. {m}",
     minutes: "Min.",
     task: ("Aufgabe", "Aufgaben"),
     decision: ("Entscheidung", "Entscheidungen"),
@@ -123,9 +126,28 @@ const EN: Words = Words {
     months: [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ],
+    date: "{w}, {m} {d}",
     minutes: "min",
     task: ("task", "tasks"),
     decision: ("decision", "decisions"),
+};
+
+const FR: Words = Words {
+    notes: "Notes",
+    with: "Avec",
+    attached: "La transcription est jointe en fichier texte.",
+    copy_summary: "Copier le résumé",
+    copy_transcript: "Copier la transcription",
+    stop: "Vous ne voulez plus de ces mails ? Répondez « stop ».",
+    weekdays: ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."],
+    months: [
+        "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
+        "déc.",
+    ],
+    date: "{w} {d} {m}",
+    minutes: "min",
+    task: ("tâche", "tâches"),
+    decision: ("décision", "décisions"),
 };
 
 /// The note's summary, read into its parts.
@@ -161,9 +183,9 @@ struct Item {
 
 fn kind_of(heading: &str) -> Kind {
     match heading {
-        "Zusammenfassung" | "Summary" => Kind::Summary,
-        "Entscheidungen" | "Decisions" => Kind::Decisions,
-        "Aufgaben" | "Action items" => Kind::Tasks,
+        "Zusammenfassung" | "Summary" | "Résumé" => Kind::Summary,
+        "Entscheidungen" | "Decisions" | "Décisions" => Kind::Decisions,
+        "Aufgaben" | "Action items" | "Tâches" => Kind::Tasks,
         _ => Kind::Other,
     }
 }
@@ -295,17 +317,12 @@ fn when_line(w: &Words, when: &When) -> String {
     let wd = w.weekdays[(when.weekday % 7) as usize];
     let mo = w.months[((when.month.clamp(1, 12)) - 1) as usize];
     let time = format!("{:02}:{:02}", when.hour, when.minute);
-    if std::ptr::eq(w, &DE) {
-        format!(
-            "{wd}, {}. {mo} · {time} · {} {}",
-            when.day, when.minutes, w.minutes
-        )
-    } else {
-        format!(
-            "{wd}, {mo} {} · {time} · {} {}",
-            when.day, when.minutes, w.minutes
-        )
-    }
+    let date = w
+        .date
+        .replace("{w}", wd)
+        .replace("{d}", &when.day.to_string())
+        .replace("{m}", mo);
+    format!("{date} · {time} · {} {}", when.minutes, w.minutes)
 }
 
 /// The inbox preview line: "3 Aufgaben, 2 Entscheidungen." and the first
@@ -563,7 +580,7 @@ line-height:18px;font-weight:600;color:{INK};text-decoration:none;white-space:no
 }
 
 /// The HTML part of the notes mail for the note `md` titled `title`, in the
-/// mail's `language` ("de" or "en"). `when`: the meeting's start and length
+/// mail's `language` ("de", "en" or "fr"). `when`: the meeting's start and length
 /// for the header. `transcript`: the attached transcript file's text, when
 /// the transcript goes along. `None` when the note has no summary.
 ///
@@ -583,7 +600,11 @@ pub fn notes_html(
     if !parts.sections.iter().any(|s| s.kind != Kind::Other) {
         return None;
     }
-    let w = if language == "de" { &DE } else { &EN };
+    let (w, lang) = match language {
+        "de" => (&DE, "de"),
+        "fr" => (&FR, "fr"),
+        _ => (&EN, "en"),
+    };
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let people = speakers(&note.transcript);
 
@@ -687,7 +708,6 @@ letter-spacing:-0.022em;color:{INK}\">{}</h1>",
         esc(w.stop)
     ));
 
-    let lang = if language == "de" { "de" } else { "en" };
     if body.len() + foot.len() > MAX_BYTES - 8_000 {
         log::info!(
             "Notes mail: {} bytes of HTML, too long for Gmail; text only",
@@ -892,6 +912,18 @@ Von KI zusammengefasst. Lokal, kostenlos, Open Source. Diktier-App und Meeting-N
         assert!(!h.contains(">Sokki</td>"));
         assert!(!h.contains("Das Transkript hängt"));
         assert!(h.contains("Antworte mit „stopp“"));
+    }
+
+    #[test]
+    fn a_french_note_gets_french_words() {
+        let md = "# Point\n\n## Résumé\n\nLe devis est validé.\n\n## Tâches\n\n- [ ] **Ana**: Envoyer la maquette\n\n\
+## Transcription\n\n**[00:01] Ana:** oui\n";
+        let h = notes_html(md, "Point", "fr", Some(&WHEN), None).unwrap();
+        assert!(h.contains("<html lang=\"fr\""));
+        assert!(h.contains("mer. 26 nov. · 10:00 · 34 min"));
+        assert!(h.contains(">Avec Ana</p>"));
+        assert!(h.contains(">1 tâche. Le devis est validé."));
+        assert!(h.contains("Répondez « stop »"));
     }
 
     #[test]

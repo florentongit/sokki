@@ -758,7 +758,7 @@ After the stop, processing hands the lines to the engine
 asks what the transcript says about each line (`combine_notes`, at most
 three facts per line, plain JSON `{"notes":[{"n":1,"added":[...]}]}`; the
 model never writes the lines themselves, code copies them). The note gets
-a `## Meine Notizen` / `## My notes` section after its title (top-level
+a `## Meine Notizen` / `## My notes` / `## Mes notes` section after its title (top-level
 item: the person's line; nested: Sokki's) and `id:` and `own_notes: true`
 in its front matter. Without the model the section has the lines alone;
 the additions come with the later summary (`summarize_note`). The summary
