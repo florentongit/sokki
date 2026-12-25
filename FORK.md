@@ -22,9 +22,8 @@ jamais entrer dans une branche destinée à une PR.
 
 | Sujet | Branche | Base | État |
 |---|---|---|---|
-| Fenêtres de console qui clignotent sous Windows | `fix/windows-console-flash` | 0.2.171 | Dans `custom`, PR 1 ouverte chez l'amont |
-| Build de l'installateur Windows | `custom` seulement | 0.2.171 | En service |
-| Notes de réunion en français (lot 1) | `feat/french-notes` | 0.2.171 | Dans `custom` le 22/12/2026, à vérifier sur une vraie réunion |
+| Build de l'installateur Windows, sans mise à jour automatique | `custom` seulement | 0.2.175 | En service |
+| Notes de réunion en français (lot 1) | `feat/french-notes` | 0.2.175 | Dans `custom` le 22/12/2026, à vérifier sur une vraie réunion |
 
 ## Reste à faire
 
@@ -36,6 +35,13 @@ jamais entrer dans une branche destinée à une PR.
       (`CONTRIBUTING_TRANSLATIONS.md`).
 
 ## Décisions
+
+**25/12/2026, mises à jour automatiques coupées**
+- Depuis la 0.2.174, Sokki se met à jour seul sous Windows : la version officielle
+  suivante remplacerait notre build. `SOKKI_DEV_BUILD` dans `custom-windows.yml`
+  l'empêche. Seul autre effet : `test_build` dans les rapports d'usage.
+- Nos mises à jour passent donc par une fusion de `main` et une installation à la main.
+- Le correctif des fenêtres de console (PR 1) est chez l'amont depuis la 0.2.172.
 
 **22/12/2026, langue des notes**
 - Les titres écrits dans une note sont relus par l'index, les hooks, les mails et

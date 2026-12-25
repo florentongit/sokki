@@ -21,6 +21,9 @@ jobs:
     timeout-minutes: 150
     env:
       CARGO_INCREMENTAL: "0"
+      # No self-update: the next official release would replace this build and
+      # drop the fork's changes (settings.rs, update_checks_forced_disabled).
+      SOKKI_DEV_BUILD: "1"
     steps:
       - name: Enable long paths
         shell: pwsh
